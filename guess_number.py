@@ -4,91 +4,117 @@ from random import randint
 from access_control import access_control
 from constants import ADMIN_USERNAME, UNKNOWN_COMMAND
 
-start_time = dt.now()
+
+class User:
+    """Класс, отвечающий за логику пользователя."""
+
+    def __init__(self):
+        self.username = self._get_username()
+
+    def _get_username(self) -> str:
+        """Запрашивает имя пользователя и выводит приветствие."""
+        try:
+            username = input(
+                'Представьтесь, пожалуйста, как Вас зовут?\n'
+            ).strip()
+        except KeyboardInterrupt:
+            print('\nВыход из игры. До свидания!')
+            exit(0)
+
+        if username == ADMIN_USERNAME:
+            print(
+                '\nДобро пожаловать, создатель! '
+                'Во время игры вам доступны команды "stat", "answer"'
+            )
+        else:
+            print(f'\n{username}, добро пожаловать в игру!')
+        return username
 
 
-@access_control
-def get_statistics(total_games: int, *args, **kwargs) -> None:
-    game_time = dt.now() - start_time
-    print(f'Общее время игры: {game_time}, текущая игра - №{total_games}')
+class Game:
+    """Класс, управляющий игровым процессом."""
 
+    def __init__(self, user: User):
+        self.user = user
+        self.total_games = 0
+        self.start_time = dt.now()
 
-@access_control
-def get_right_answer(number: int, *args, **kwargs) -> None:
-    print(f'Правильный ответ: {number}')
-
-
-def check_number(username: str, guess: int, number: int) -> bool:
-    # Если число угадано...
-    if guess == number:
-        print(f'Отличная интуиция, {username}! Вы угадали число :)')
-        # ...возвращаем True
-        return True
-    
-    if guess < number:
-        print('Ваше число меньше того, что загадано.')
-    else:
-        print('Ваше число больше того, что загадано.')
-    return False
-
-
-def game(username: str, total_games: int) -> None:
-    # Получаем случайное число в диапазоне от 1 до 100.
-    number = randint(1, 100)
-    print(
-        '\nУгадайте число от 1 до 100.\n'
-        'Для выхода из текущей игры введите команду "stop"'
-    )
-    while True:
-        # Получаем пользовательский ввод, 
-        # отрезаем лишние пробелы и переводим в нижний регистр.
-        user_input = input('Введите число или команду: ').strip().lower()
-
-        match user_input:
-            case 'stop':
-                break
-            case 'stat':
-                get_statistics(total_games, username=username) 
-            case 'answer':
-                get_right_answer(number, username=username)
-            case _:
-                try:
-                    guess = int(user_input)                
-                except ValueError:
-                    print(UNKNOWN_COMMAND)
-                    continue
-
-                if check_number(username, guess, number):
-                    break          
-
-
-def get_username() -> str:
-    username = input('Представьтесь, пожалуйста, как Вас зовут?\n').strip()
-    if username == ADMIN_USERNAME:
+    def run(self) -> None:
+        """Запускает игровую сессию (цикл игр)."""
         print(
-            '\nДобро пожаловать, создатель! '
-            'Во время игры вам доступны команды "stat", "answer"'
+            '\nВас приветствует игра "Угадай число"!\n'
+            'Для выхода нажмите Ctrl+C'
         )
-    else:
-        print(f'\n{username}, добро пожаловать в игру!')
-    return username
+        try:
+            while True:
+                self.total_games += 1
+                self._play_game()
+                play_again = input(
+                    '\nХотите сыграть ещё? (yes/no) '
+                ).strip().lower()
+                if play_again not in ('y', 'yes'):
+                    break
+        except KeyboardInterrupt:
+            print('\nИгра завершена. До свидания!')
 
+    def _play_game(self) -> None:
+        """Одна игра: генерация числа, ввод пользователя, обработка команд."""
+        number = randint(1, 100)
+        print(
+            '\nУгадайте число от 1 до 100.\n'
+            'Для выхода из текущей игры введите команду "stop"'
+        )
+        while True:
+            user_input = input('Введите число или команду: ').strip().lower()
 
-def guess_number() -> None:
-    username = get_username()
-    # Счётчик игр в текущей сессии.
-    total_games = 0
-    while True:
-        total_games += 1
-        game(username, total_games)
-        play_again = input(f'\nХотите сыграть ещё? (yes/no) ')
-        if play_again.strip().lower() not in ('y', 'yes'):
-            break
+            match user_input:
+                case 'stop':
+                    return  # выходим из игры, но не из сессии
+                case 'stat':
+                    self.get_statistics(username=self.user.username)
+                case 'answer':
+                    self.get_right_answer(number, username=self.user.username)
+                case _:
+                    try:
+                        guess = int(user_input)
+                    except ValueError:
+                        print(UNKNOWN_COMMAND)
+                        continue
+
+                    if self._check_number(guess, number):
+                        return  # угадали — выходим из игры
+
+    @access_control
+    def get_statistics(self, *args, **kwargs) -> None:
+        """Выводит статистику (декорирован доступом)."""
+        game_time = dt.now() - self.start_time
+        print(
+            f'Общее время игры: {game_time}, '
+            f'текущая игра - №{self.total_games}'
+        )
+
+    @access_control
+    def get_right_answer(self, number: int, *args, **kwargs) -> None:
+        """Показывает правильный ответ (декорирован доступом)."""
+        print(f'Правильный ответ: {number}')
+
+    def _check_number(self, guess: int, number: int) -> bool:
+        """Проверяет догадку и выводит подсказку.
+        Возвращает True при угадывании.
+        """
+        if guess == number:
+            print(
+                f'Отличная интуиция, {self.user.username}! Вы угадали число :)'
+            )
+            return True
+        if guess < number:
+            print('Ваше число меньше того, что загадано.')
+        else:
+            print('Ваше число больше того, что загадано.')
+        return False
 
 
 if __name__ == '__main__':
-    print(
-        'Вас приветствует игра "Угадай число"!\n'
-        'Для выхода нажмите Ctrl+C'
-    )
-    guess_number()
+    user = User()
+    game = Game(user)
+    game.run()
